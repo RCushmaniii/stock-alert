@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   display_name    TEXT,
   whatsapp_phone  TEXT NOT NULL,          -- E.164, no leading '+'
   locale          TEXT NOT NULL DEFAULT 'en',
+  sync_token_hash TEXT,                   -- SHA-256 of the desktop app's sync credential
   enabled         INTEGER NOT NULL DEFAULT 1,
   created_at      TEXT NOT NULL DEFAULT (datetime('now'))
 );
@@ -27,16 +28,20 @@ CREATE TABLE IF NOT EXISTS watches (
 );
 
 CREATE INDEX IF NOT EXISTS idx_watches_user ON watches (user_id, enabled);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_sync_token ON users (sync_token_hash);
 
 -- One row per (user, symbol). `zone` records which band the price was in on
 -- the last check: 'high' (>= high_threshold), 'low' (<= low_threshold) or
 -- 'none' (inside the band). An alert fires only on a zone TRANSITION into
 -- high/low, so a stock that sits above its threshold all day alerts once,
--- not every 5 minutes.
+-- not every 5 minutes. Rules live in src/rules.ts.
 CREATE TABLE IF NOT EXISTS alert_state (
   user_id         TEXT NOT NULL,
   symbol          TEXT NOT NULL,
   zone            TEXT NOT NULL DEFAULT 'none',
+  low_threshold   REAL,                   -- thresholds this state was computed against
+  high_threshold  REAL,
+  reminder_week   TEXT,                   -- ISO week of the last reminder/crossing notice
   last_price      REAL,
   last_alert_at   TEXT,
   updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
@@ -49,7 +54,7 @@ CREATE TABLE IF NOT EXISTS alert_log (
   symbol          TEXT NOT NULL,
   price           REAL NOT NULL,
   threshold       REAL NOT NULL,
-  direction       TEXT NOT NULL,          -- 'above' | 'below'
+  direction       TEXT NOT NULL,          -- 'above' | 'below' | 'still above' | 'still below'
   status          TEXT NOT NULL,          -- 'sent' | 'failed'
   wamid           TEXT,
   error_code      TEXT,

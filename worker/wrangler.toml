@@ -12,6 +12,13 @@ binding = "DB"
 database_name = "stockalert"
 database_id = "643c4311-252f-47b1-93d3-acbcaf19400f"
 
+# POST /sync: 10 requests per minute per client IP. The desktop app syncs on
+# start and on config changes, so legitimate traffic is a handful per day.
+[[ratelimits]]
+name = "SYNC_LIMITER"
+namespace_id = "1001"
+simple = { limit = 10, period = 60 }
+
 [vars]
 GRAPH_API_VERSION = "v25.0"
 MARKET_TZ = "America/New_York"

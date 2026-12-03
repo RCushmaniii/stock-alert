@@ -38,6 +38,15 @@ class AlertSettings:
     email_enabled: bool = False
     phone_number: str = ""
     email_address: str = ""
+    # True while the cloud monitor is sending WhatsApp price alerts for this
+    # user (last cloud sync succeeded). The desktop then skips its own
+    # WhatsApp price alerts so each event produces one message, not two.
+    whatsapp_via_cloud: bool = False
+
+    @property
+    def send_whatsapp_alerts(self) -> bool:
+        """Whether this app should send WhatsApp price alerts itself."""
+        return self.whatsapp_enabled and bool(self.phone_number) and not self.whatsapp_via_cloud
 
 
 @dataclass
@@ -354,7 +363,7 @@ class AlertManager:
                 self._send_windows_notification(title, windows_message)
 
             # WhatsApp - send individual template messages (templates can't be combined)
-            if self.settings.whatsapp_enabled and self.settings.phone_number:
+            if self.settings.send_whatsapp_alerts:
                 for alert in alerts:
                     self._send_whatsapp(
                         f"*{app_title}*\n{alert.symbol} alert",
@@ -437,7 +446,7 @@ class AlertManager:
             self._send_sms(title, message)
 
         # WhatsApp notification
-        if self.settings.whatsapp_enabled and self.settings.phone_number:
+        if self.settings.send_whatsapp_alerts:
             self._send_whatsapp(
                 whatsapp_message or f"*{title}*\n{message}",
                 template_vars=whatsapp_template_vars,

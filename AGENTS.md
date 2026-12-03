@@ -179,14 +179,32 @@ Mexican mobile numbers are special:
 
 ## Cloud Monitor (Cloudflare Worker)
 
-> **The monitoring loop now runs in the cloud, not only on the desktop.**
-> Added 2026-07-25 (PR #21). The desktop app is unchanged and still runs.
+> **The cloud monitor is the only WhatsApp sender (since 2026-12-02).** The
+> desktop app is where thresholds are set; it pushes its watchlist to the
+> Worker's `POST /sync` on start, on every config change, and every 30
+> minutes. While the last sync succeeded the desktop sends Windows
+> notifications only; if the cloud is unreachable it sends WhatsApp itself
+> until sync recovers (duplicates at worst, never silence). Code:
+> `src/stockalert/core/cloud_sync.py`, `worker/src/sync.ts`.
+>
+> **Sync credential per install.** `python scripts/provision_cloud_sync.py --user REPLACE_WITH_CLOUD_USER_ID`
+> stores a random credential in Windows Credential Manager plus
+> `%APPDATA%\StockAlert\cloud_sync.json`, and only its SHA-256 in D1
+> `users.sync_token_hash`. An install without one keeps sending WhatsApp
+> itself, exactly as before.
 
 - **Live**: `https://stockalert-monitor.rcushmaniii.workers.dev`
 - **Source**: `worker/` (TypeScript, Cloudflare Workers + D1 + cron triggers)
 - **Cron**: every 5 minutes; exits immediately with **zero** Finnhub calls
   outside 09:30–16:00 ET Mon–Fri (holidays and half days in `src/market-hours.ts`)
-- **Deploy**: `cd worker && pnpm deploy` — this is NOT deployed by git push
+- **Deploy**: `cd worker && pnpm run deploy` — this is NOT deployed by git push.
+  Use `pnpm run deploy`, not `pnpm deploy`: the bare form is pnpm's own
+  built-in workspace `deploy` command, not this package's script
+- **Tests**: `cd worker && pnpm test` (rules and sync validation); also run in CI
+- **Schema changes**: add a file under `worker/migrations/`, apply it with
+  `npx wrangler d1 execute stockalert --remote --file=migrations/FILE.sql`
+  (after `npx wrangler d1 export stockalert --remote --output=REPLACE_WITH_BACKUP_PATH.sql`),
+  and mirror it in `schema.sql`
 - **Secrets**: `wrangler secret bulk .dev.vars` (never per-key `secret put` in
   a loop — stdin piping fails silently in non-TTY contexts)
 
@@ -194,10 +212,18 @@ Mexican mobile numbers are special:
 awake, so alerts silently stopped exactly when they mattered most. WhatsApp
 is the delivery surface, so no mobile app is needed.
 
-**Alerting rule — transitions, not levels.** An alert fires when a price
-_crosses into_ its high/low band. A stock sitting above its threshold all
-afternoon sends **one** message, not one every 5 minutes; returning inside the
-band re-arms it. State lives in D1 `alert_state`.
+**Alerting rule — transitions, not levels.** Rules live in `worker/src/rules.ts`
+(mirrored for desktop toasts in `src/stockalert/core/alert_state.py`). An alert
+fires when a price _crosses into_ its high/low band. A stock sitting above its
+threshold all afternoon sends **one** message, not one every 5 minutes. It
+re-arms only after the price moves back across the line by 2% — without that
+buffer ALB alerted 4 times on 2026-09-15 hovering at $112.87–$113.00 against a
+$113 line. One "still below" reminder goes out at 09:35 New York on the first
+trading day of the week (Tuesday after a Monday holiday) for anything still
+past its line, reusing the `stock_price_alert` template with "still below" in
+`{{3}}`. A new watch or an edited threshold is baselined silently. State lives
+in D1 `alert_state`. **Holidays are a hardcoded list in
+`worker/src/market-hours.ts` that ends with 2027** — extend it before 2028.
 
 **Multi-user by construction.** Every table carries `user_id` and the WhatsApp
 recipient lives in the `users` table, never an env var — per the CushLabs rule
