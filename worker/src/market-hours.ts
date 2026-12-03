@@ -55,6 +55,11 @@ const EARLY_CLOSES = new Set<string>([
   "2027-11-26",
 ]);
 
+/** True if `date` (exchange-local YYYY-MM-DD) is a full-day market closure. */
+export function isMarketHoliday(date: string): boolean {
+  return HOLIDAYS.has(date);
+}
+
 /**
  * Determine whether the US equity market is currently open.
  *

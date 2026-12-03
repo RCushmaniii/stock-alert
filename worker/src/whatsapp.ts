@@ -13,6 +13,12 @@ import type { Env } from "./types";
 export const PRICE_ALERT_TEMPLATE = "stock_price_alert";
 const TEMPLATE_LANGUAGE = "en_US";
 
+export type AlertDirection =
+  | "above"
+  | "below"
+  | "still above"
+  | "still below";
+
 export interface SendResult {
   ok: boolean;
   /** Meta message id (wamid...) on success. */
@@ -33,14 +39,15 @@ interface GraphSendResponse {
  * alert threshold of ${{4}} you set in the StockAlert app."
  *
  * @param to Recipient in E.164 without the leading '+'.
- * @param direction "above" or "below".
+ * @param direction "above" or "below" for a crossing; "still above" or
+ *   "still below" for the weekly reminder, which reuses this template.
  */
 export async function sendPriceAlert(
   env: Env,
   to: string,
   symbol: string,
   price: number,
-  direction: "above" | "below",
+  direction: AlertDirection,
   threshold: number,
 ): Promise<SendResult> {
   const payload = {

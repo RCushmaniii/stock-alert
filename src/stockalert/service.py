@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from stockalert.core.alert_manager import AlertManager, AlertSettings
 from stockalert.core.alert_state import AlertStateStore
+from stockalert.core.cloud_sync import get_sync_token, push_watchlist
 from stockalert.core.api_key_manager import provision_stockalert_api_key
 from stockalert.core.config import ConfigManager
 from stockalert.core.monitor import StockMonitor
@@ -86,9 +87,46 @@ class StockAlertService:
         self.alert_manager: AlertManager | None = None
         self.market_hours = MarketHours()
 
+        # Cloud sync: the cloud monitor sends WhatsApp while the last sync
+        # succeeded. No credential = this install keeps sending WhatsApp itself.
+        self._cloud_token = get_sync_token()
+        self._cloud_synced = False
+        self._last_sync_attempt = 0.0
+
         logger.info(
             f"StockAlert Service initialized (config: {self.config_path})"
         )
+
+    def _alert_settings(self) -> AlertSettings:
+        """Alert channel settings from the current config and cloud sync state."""
+        alerts_config = self.config_manager.settings.get("alerts", {})
+        profile = self.config_manager.get("profile", {})
+        return AlertSettings(
+            windows_enabled=alerts_config.get("windows_enabled", True),
+            windows_audio=alerts_config.get("windows_audio", True),
+            sms_enabled=alerts_config.get("sms_enabled", False),
+            whatsapp_enabled=alerts_config.get("whatsapp_enabled", False),
+            email_enabled=alerts_config.get("email_enabled", False),
+            phone_number=profile.get("cell", ""),
+            email_address=profile.get("email", ""),
+            whatsapp_via_cloud=self._cloud_synced,
+        )
+
+    def _sync_cloud(self) -> None:
+        """Push the watchlist to the cloud monitor and update who sends WhatsApp."""
+        if not self._cloud_token:
+            return
+        self._last_sync_attempt = time.time()
+        synced = push_watchlist(self.config_manager, self._cloud_token)
+        if synced != self._cloud_synced:
+            self._cloud_synced = synced
+            logger.info(
+                "WhatsApp price alerts now sent by the cloud monitor"
+                if synced
+                else "Cloud unreachable: this PC sends WhatsApp price alerts until it recovers"
+            )
+            if self.alert_manager:
+                self.alert_manager.update_settings(self._alert_settings())
 
     def _load_env(self) -> None:
         """Load environment variables from .env file."""
@@ -119,19 +157,7 @@ class StockAlertService:
 
     def _setup_alert_manager(self) -> AlertManager:
         """Set up the alert manager with current settings."""
-        settings = self.config_manager.settings
-        alerts_config = settings.get("alerts", {})
-        profile = self.config_manager.get("profile", {})
-
-        alert_settings = AlertSettings(
-            windows_enabled=alerts_config.get("windows_enabled", True),
-            windows_audio=alerts_config.get("windows_audio", True),
-            sms_enabled=alerts_config.get("sms_enabled", False),
-            whatsapp_enabled=alerts_config.get("whatsapp_enabled", False),
-            email_enabled=alerts_config.get("email_enabled", False),
-            phone_number=profile.get("cell", ""),
-            email_address=profile.get("email", ""),
-        )
+        alert_settings = self._alert_settings()
 
         # Icon is bundled with the app (in _MEIPASS for PyInstaller)
         icon_path = get_bundled_assets_dir() / "stock_alert.ico"
@@ -182,24 +208,14 @@ class StockAlertService:
 
         # Update alert settings
         if self.alert_manager:
-            settings = self.config_manager.settings
-            alerts_config = settings.get("alerts", {})
-            profile = self.config_manager.get("profile", {})
-
-            new_settings = AlertSettings(
-                windows_enabled=alerts_config.get("windows_enabled", True),
-                windows_audio=alerts_config.get("windows_audio", True),
-                sms_enabled=alerts_config.get("sms_enabled", False),
-                whatsapp_enabled=alerts_config.get("whatsapp_enabled", False),
-                email_enabled=alerts_config.get("email_enabled", False),
-                phone_number=profile.get("cell", ""),
-                email_address=profile.get("email", ""),
-            )
-            self.alert_manager.update_settings(new_settings)
+            self.alert_manager.update_settings(self._alert_settings())
 
         # Reload tickers
         if self.monitor:
             self.monitor.reload_tickers()
+
+        # Push the edited watchlist to the cloud monitor
+        self._sync_cloud()
 
         logger.info("Configuration reloaded successfully")
 
@@ -220,6 +236,10 @@ class StockAlertService:
             self._config_mtime = self.config_path.stat().st_mtime
         except OSError:
             self._config_mtime = 0
+
+        # Sync before monitoring starts, so the first alert already knows
+        # whether the cloud is sending WhatsApp.
+        self._sync_cloud()
 
         # Start monitoring
         if self.monitor:
@@ -271,6 +291,12 @@ class StockAlertService:
                 # Check for config changes
                 if self._check_config_changes():
                     self._reload_config()
+                elif self._cloud_token:
+                    # Retry a failed sync every 5 minutes; re-confirm a good
+                    # one every 30 so a cloud outage hands WhatsApp back here.
+                    interval = 1800 if self._cloud_synced else 300
+                    if time.time() - self._last_sync_attempt >= interval:
+                        self._sync_cloud()
 
                 time.sleep(config_check_interval)
 
