@@ -11,9 +11,17 @@ import logging
 import threading
 import time
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING
 
-from stockalert.core.alert_history import DailyAlertLedger
+from stockalert.core.alert_state import (
+    AlertStateStore,
+    SymbolState,
+    classify_zone,
+    new_york_now,
+    reminder_due_at,
+    trading_week_key,
+)
 
 if TYPE_CHECKING:
     from stockalert.api.base import BaseProvider
@@ -36,7 +44,6 @@ class TickerState:
     last_price: float | None = None
     last_alert_time: float | None = None
     consecutive_failures: int = 0
-    first_check_done: bool = False  # Skip alert on first check to avoid price gap false alerts
     auto_disabled: bool = False  # True if disabled due to repeated failures
 
 
@@ -49,6 +56,7 @@ class PendingAlert:
     price: float
     threshold: float
     alert_type: str  # "high" or "low"
+    reminder: bool = False  # True for the weekly "still past your line" reminder
 
 
 @dataclass
@@ -79,7 +87,7 @@ class StockMonitor:
         alert_manager: AlertManager,
         market_hours: MarketHours,
         debug: bool = False,
-        alert_ledger: DailyAlertLedger | None = None,
+        alert_state: AlertStateStore | None = None,
     ) -> None:
         """Initialize the stock monitor.
 
@@ -89,15 +97,15 @@ class StockMonitor:
             alert_manager: Alert/notification manager
             market_hours: Market hours utility
             debug: If True, skip market hours checks
-            alert_ledger: Once-per-trading-day record. Defaults to an
-                in-memory ledger; the service passes a persisted one.
+            alert_state: Crossing and weekly-reminder state. Defaults to an
+                in-memory store; the service passes a persisted one.
         """
         self.config_manager = config_manager
         self.provider = provider
         self.alert_manager = alert_manager
         self.market_hours = market_hours
         self.debug = debug
-        self.alert_ledger = alert_ledger or DailyAlertLedger()
+        self.alert_state = alert_state or AlertStateStore()
 
         self._tickers: dict[str, TickerState] = {}
         self._running = False
@@ -173,14 +181,33 @@ class StockMonitor:
                 # Check all tickers
                 self._check_all_tickers()
 
-                # Sleep for check interval
+                # Sleep for check interval, waking early for the weekly reminder
                 check_interval = self.config_manager.get("settings.check_interval", 60)
-                self._interruptible_sleep(check_interval)
+                self._interruptible_sleep(self._next_sleep_seconds(check_interval))
 
             except Exception as e:
                 logger.exception(f"Error in monitoring loop: {e}")
                 self._stats.api_errors += 1
                 self._interruptible_sleep(60)
+
+    def _next_sleep_seconds(
+        self, check_interval: float, now: datetime | None = None
+    ) -> float:
+        """Seconds until the next check: the check interval, or less if the
+        weekly reminder falls due before then.
+
+        With a 2-hour interval the first check of the day lands at the open and
+        the next one two hours later. Waking at the reminder time keeps the
+        reminder at 09:35 New York instead of 11:30.
+        """
+        ny = new_york_now(now)
+        due = reminder_due_at(ny)
+        if due is not None and due > ny:
+            # A few seconds past the due time so the check is safely after it.
+            until_due = (due - ny).total_seconds() + 5
+            if until_due < check_interval:
+                return until_due
+        return check_interval
 
     def _wait_for_market_open(self) -> None:
         """Wait until market opens."""
@@ -235,7 +262,6 @@ class StockMonitor:
         for alert in alerts:
             if alert.symbol in self._tickers:
                 self._tickers[alert.symbol].last_alert_time = current_time
-        self.alert_ledger.record([alert.symbol for alert in alerts])
 
         # Send consolidated alert
         self.alert_manager.send_consolidated_alert(alerts)
@@ -312,68 +338,90 @@ class StockMonitor:
         except Exception as e:
             logger.error(f"Failed to send auto-disable notification: {e}")
 
-    def _check_thresholds(self, state: TickerState, price: float) -> PendingAlert | None:
-        """Check if price crosses any thresholds.
+    def _check_thresholds(
+        self, state: TickerState, price: float, now: datetime | None = None
+    ) -> PendingAlert | None:
+        """Decide whether this price produces a crossing alert or a weekly reminder.
+
+        Rules (see ``alert_state``): alert once when the price crosses into a
+        band; stay silent while it remains there; re-arm after it moves back
+        across the line by the re-arm buffer; and send one reminder a week, at
+        09:35 New York on the first trading day, for anything still past its
+        line.
 
         Returns:
-            PendingAlert if threshold crossed, None otherwise
+            PendingAlert to dispatch, or None.
         """
-        # Skip alerting on first check to avoid false alerts from price gaps
-        # (e.g., stock already above threshold when first added)
-        if not state.first_check_done:
-            state.first_check_done = True
-            if price >= state.high_threshold:
+        symbol = state.symbol
+        low, high = state.low_threshold, state.high_threshold
+        ny = new_york_now(now)
+        week = trading_week_key(ny.date())
+
+        stored = self.alert_state.get(symbol, low, high)
+        if stored is None:
+            # First sight of this symbol, or its thresholds were edited. Record
+            # where the price is without alerting - a stock already past its
+            # line when it was added is not a crossing. Counting this week as
+            # notified means the first reminder comes next week, not minutes
+            # after the user set the line.
+            zone = classify_zone(price, low, high, "none")
+            self.alert_state.put(symbol, SymbolState(zone, low, high, week))
+            if zone != "none":
                 logger.info(
-                    f"{state.symbol}: Skipping initial high alert "
-                    f"(${price:.2f} >= ${state.high_threshold:.2f}) - price gap protection"
-                )
-            elif price <= state.low_threshold:
-                logger.info(
-                    f"{state.symbol}: Skipping initial low alert "
-                    f"(${price:.2f} <= ${state.low_threshold:.2f}) - price gap protection"
+                    f"{symbol}: ${price:.2f} already past its {zone} line at baseline "
+                    f"- no alert; the weekly reminder covers it"
                 )
             return None
 
-        cooldown = self.config_manager.get("settings.cooldown", 300)
+        zone = classify_zone(price, low, high, stored.zone)
 
-        # Check if we're in cooldown period
-        if state.last_alert_time is not None:
-            time_since_alert = time.time() - state.last_alert_time
-            if time_since_alert < cooldown:
+        if zone != "none" and zone != stored.zone:
+            # A crossing. Inside the cooldown, hold the transition uncommitted
+            # so it alerts on the first check after the window instead of
+            # being lost.
+            cooldown = self.config_manager.get("settings.cooldown", 300)
+            if (
+                state.last_alert_time is not None
+                and time.time() - state.last_alert_time < cooldown
+            ):
                 return None
+            # A crossing alert is this week's notice; no reminder on top of it.
+            self.alert_state.put(symbol, SymbolState(zone, low, high, week))
+            return self._make_alert(state, price, zone, reminder=False)
 
-        # At most one alert per symbol per trading day. A price parked across
-        # its threshold is not news on the second, third and fourth check.
-        if self.alert_ledger.alerted_today(state.symbol):
-            return None
+        # Only remind while the price is actually past the line. Inside the
+        # re-arm buffer the band is held, but "still above $200" at $199 would
+        # be false.
+        actually_past = price >= high if zone == "high" else price <= low
+        if zone != "none" and actually_past and stored.reminder_week != week:
+            due = reminder_due_at(ny)
+            if due is not None and ny >= due:
+                self.alert_state.put(symbol, SymbolState(zone, low, high, week))
+                return self._make_alert(state, price, zone, reminder=True)
 
-        # Check high threshold
-        if price >= state.high_threshold:
-            logger.info(
-                f"{state.symbol} HIGH ALERT: ${price:.2f} >= ${state.high_threshold:.2f}"
-            )
-            return PendingAlert(
-                symbol=state.symbol,
-                name=state.name,
-                price=price,
-                threshold=state.high_threshold,
-                alert_type="high",
-            )
-
-        # Check low threshold
-        elif price <= state.low_threshold:
-            logger.info(
-                f"{state.symbol} LOW ALERT: ${price:.2f} <= ${state.low_threshold:.2f}"
-            )
-            return PendingAlert(
-                symbol=state.symbol,
-                name=state.name,
-                price=price,
-                threshold=state.low_threshold,
-                alert_type="low",
-            )
-
+        self.alert_state.put(
+            symbol, SymbolState(zone, low, high, stored.reminder_week)
+        )
         return None
+
+    def _make_alert(
+        self, state: TickerState, price: float, zone: str, reminder: bool
+    ) -> PendingAlert:
+        """Build and log a PendingAlert for ``zone`` ("high" or "low")."""
+        threshold = state.high_threshold if zone == "high" else state.low_threshold
+        kind = "REMINDER" if reminder else "ALERT"
+        op = ">=" if zone == "high" else "<="
+        logger.info(
+            f"{state.symbol} {zone.upper()} {kind}: ${price:.2f} {op} ${threshold:.2f}"
+        )
+        return PendingAlert(
+            symbol=state.symbol,
+            name=state.name,
+            price=price,
+            threshold=threshold,
+            alert_type=zone,
+            reminder=reminder,
+        )
 
     @property
     def is_running(self) -> bool:

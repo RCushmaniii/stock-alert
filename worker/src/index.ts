@@ -5,7 +5,8 @@
  * quote for every enabled watch, and sends a WhatsApp alert when a price
  * TRANSITIONS into its high or low band. Alerts fire once per crossing: a
  * stock that sits above its threshold all afternoon produces one message, not
- * one every cycle. The state resets when the price returns inside the band.
+ * one every cycle. The state re-arms once the price moves back inside the band
+ * by more than REARM_FRACTION, so a price hovering on the line alerts once.
  *
  * This replaces the polling loop that previously lived inside the Windows
  * desktop app, so alerts no longer depend on a PC being awake.
@@ -16,14 +17,33 @@ import { marketStatus } from "./market-hours";
 import type { Env, RunSummary, User, Watch, Zone } from "./types";
 import { sendPriceAlert } from "./whatsapp";
 
-/** Decide which band a price falls into. */
+/**
+ * How far back across the line a price must move before the alert re-arms.
+ * Without it a price hovering on the line re-fires on every tick across:
+ * alert_log shows ALB alerting 4 times on 2026-09-15 at $112.87-$113.00
+ * against a $113.00 line, and CRWD 3 times on 2026-10-02 around $270.
+ * Mirrors REARM_FRACTION in the desktop app (src/stockalert/core/alert_state.py).
+ */
+const REARM_FRACTION = 0.02;
+
+/**
+ * Decide which band a price falls into, holding the previous band until the
+ * price has moved back past the re-arm buffer.
+ */
 function classifyZone(
   price: number,
   low: number | null,
   high: number | null,
+  previous: Zone,
 ): Zone {
   if (high !== null && price >= high) return "high";
   if (low !== null && price <= low) return "low";
+  if (previous === "high" && high !== null && price > high * (1 - REARM_FRACTION)) {
+    return "high";
+  }
+  if (previous === "low" && low !== null && price < low * (1 + REARM_FRACTION)) {
+    return "low";
+  }
   return "none";
 }
 
@@ -120,15 +140,16 @@ export async function runCheck(env: Env, force = false): Promise<RunSummary> {
       }
       checked += 1;
 
+      const previous = previousZone.get(watch.symbol) ?? "none";
       const zone = classifyZone(
         quote.current,
         watch.low_threshold,
         watch.high_threshold,
+        previous,
       );
-      const previous = previousZone.get(watch.symbol) ?? "none";
 
       // Only a transition INTO a band alerts. Staying in the band is silent,
-      // and returning to 'none' re-arms the alert for the next crossing.
+      // and moving back past the re-arm buffer ('none') re-arms the alert.
       const shouldAlert = zone !== "none" && zone !== previous;
 
       if (!shouldAlert) {

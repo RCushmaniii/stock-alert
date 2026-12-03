@@ -15,7 +15,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from windows_toasts import Toast, WindowsToaster
 
@@ -318,25 +318,17 @@ class AlertManager:
 
         # Get translated strings
         app_title = self._get_text("alerts.app_title")
-        crossed_above = self._get_text("alerts.crossed_above")
-        crossed_below = self._get_text("alerts.crossed_below")
 
         # Build consolidated message
         if len(alerts) == 1:
             # Single alert - use traditional format
             alert = alerts[0]
-            direction = crossed_above if alert.alert_type == "high" else crossed_below
             windows_message = (
-                f"{alert.symbol} {direction}\n"
+                f"{alert.symbol} {self._direction_text(alert)}\n"
                 f"Current: ${alert.price:.2f}  Threshold: ${alert.threshold:.2f}"
             )
             # Single WhatsApp message
-            whatsapp_vars = {
-                "1": alert.symbol,
-                "2": f"{alert.price:.2f}",
-                "3": "above" if alert.alert_type == "high" else "below",
-                "4": f"{alert.threshold:.2f}",
-            }
+            whatsapp_vars = self._whatsapp_alert_vars(alert)
             self._send_all_channels(
                 title=app_title,
                 message=windows_message,
@@ -350,10 +342,10 @@ class AlertManager:
             # Build Windows message
             lines = []
             for alert in alerts:
-                direction = "▲" if alert.alert_type == "high" else "▼"
+                arrow = "▲" if alert.alert_type == "high" else "▼"
                 lines.append(
-                    f"{direction} {alert.symbol}: ${alert.price:.2f} "
-                    f"({'above' if alert.alert_type == 'high' else 'below'} ${alert.threshold:.2f})"
+                    f"{arrow} {alert.symbol}: ${alert.price:.2f} "
+                    f"({self._direction_text(alert)} ${alert.threshold:.2f})"
                 )
             windows_message = "\n".join(lines)
 
@@ -364,16 +356,34 @@ class AlertManager:
             # WhatsApp - send individual template messages (templates can't be combined)
             if self.settings.whatsapp_enabled and self.settings.phone_number:
                 for alert in alerts:
-                    whatsapp_vars = {
-                        "1": alert.symbol,
-                        "2": f"{alert.price:.2f}",
-                        "3": "above" if alert.alert_type == "high" else "below",
-                        "4": f"{alert.threshold:.2f}",
-                    }
                     self._send_whatsapp(
                         f"*{app_title}*\n{alert.symbol} alert",
-                        template_vars=whatsapp_vars,
+                        template_vars=self._whatsapp_alert_vars(alert),
                     )
+
+    def _direction_text(self, alert: Any) -> str:
+        """Localized direction phrase for a PendingAlert ("crossed below", "still below")."""
+        side = "above" if alert.alert_type == "high" else "below"
+        prefix = "still" if getattr(alert, "reminder", False) else "crossed"
+        return self._get_text(f"alerts.{prefix}_{side}")
+
+    @staticmethod
+    def _whatsapp_alert_vars(alert: Any) -> dict[str, str]:
+        """Template variables for the ``stock_price_alert`` WhatsApp template.
+
+        The approved template is English and reads "...which is {{3}} the alert
+        threshold of ${{4}}", so the weekly reminder passes "still below" in
+        {{3}} and needs no separate template or Meta review.
+        """
+        direction = "above" if alert.alert_type == "high" else "below"
+        if getattr(alert, "reminder", False):
+            direction = f"still {direction}"
+        return {
+            "1": alert.symbol,
+            "2": f"{alert.price:.2f}",
+            "3": direction,
+            "4": f"{alert.threshold:.2f}",
+        }
 
     def send_info(self, title: str, message: str) -> None:
         """Send an informational notification.

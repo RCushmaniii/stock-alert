@@ -11,11 +11,13 @@ Welcome to **StockAlert**! This application monitors stock prices in real-time a
 When installing, you may see a Windows Defender or SmartScreen warning. **This is normal for new applications** that don't have a code signing certificate yet.
 
 **Why this happens:**
+
 - StockAlert is a new application without widespread distribution
 - It's not digitally signed with an expensive code signing certificate
 - Windows is being cautious with unfamiliar software
 
 **StockAlert is safe:**
+
 - ✅ Open source - you can review all code
 - ✅ No network activity except Yahoo Finance API
 - ✅ No data collection or telemetry
@@ -62,6 +64,7 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 ## 📱 What's Included
 
 ### StockAlert.exe
+
 **The main monitoring application (Background Tray)**
 
 - Runs invisibly in the Windows system tray
@@ -74,6 +77,7 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 **When to use:** Add to Windows Startup to run automatically
 
 **Tray Icon Menu:**
+
 - View market status
 - See number of stocks being monitored
 - Open Configuration tool
@@ -81,6 +85,7 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 - Exit application
 
 ### StockAlertConfig.exe
+
 **The configuration tool**
 
 - Add, edit, or remove stocks from your watchlist
@@ -98,24 +103,28 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 ### Settings Tab
 
 **Check Interval (seconds)**
+
 - How often to check stock prices
 - Default: 60 seconds
 - Range: 10-3600 seconds
-- *Lower values = more frequent checks but more API calls*
+- _Lower values = more frequent checks but more API calls_
 
 **Cooldown Period (seconds)**
+
 - Time between alerts for the same stock
 - Default: 300 seconds (5 minutes)
 - Range: 60-86400 seconds
-- *Prevents getting spammed with notifications*
+- _Prevents getting spammed with notifications_
 
 **Notifications Enabled**
+
 - Turn all notifications on/off
 - Useful if you want to monitor without alerts
 
 ### Tickers Tab
 
 **Adding a Stock:**
+
 1. Click **Add Ticker**
 2. Enter stock symbol (e.g., AAPL, MSFT, TSLA)
 3. Click **Validate** to verify the symbol exists
@@ -124,15 +133,18 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 6. Click **Save**
 
 **Editing a Stock:**
+
 1. Select the stock from the list
 2. Modify thresholds or settings
 3. Click **Save**
 
 **Removing a Stock:**
+
 1. Select the stock from the list
 2. Click **Delete**
 
 **Disabling a Stock (without deleting):**
+
 1. Select the stock
 2. Uncheck **Enabled**
 3. Click **Save**
@@ -144,18 +156,27 @@ When installing, you may see a Windows Defender or SmartScreen warning. **This i
 ### When You'll Get Alerts
 
 You'll receive a Windows Toast notification when:
+
 - Stock price crosses **above** your high threshold
 - Stock price crosses **below** your low threshold
 
-### Cooldown Period
+You get **one alert per crossing**. A stock that stays past your line does not alert again on every check. The alert re-arms once the price moves back across the line by about 2%, so a price wobbling right at your threshold doesn't send a burst of messages.
 
-After an alert is sent, the same stock won't alert again until the cooldown period expires. This prevents notification spam if a stock price hovers around your threshold.
+**Weekly reminder:** if a stock is still past your line at 9:35 AM New York time on the first trading day of the week (Monday, or Tuesday when Monday is a market holiday), you get one reminder with the current price, for example "ALB still below $113.00". If the computer is asleep at that moment, the reminder goes out at the next check that week.
 
 **Example:**
+
 - AAPL high threshold: $190
-- Cooldown: 300 seconds (5 minutes)
-- If AAPL hits $191, you get an alert
-- Even if AAPL stays at $191, you won't get another alert for 5 minutes
+- AAPL rises to $191 → one alert
+- AAPL stays between $187 and $195 all week → no more alerts
+- Following Monday at 9:35 AM, AAPL is $193 → one "still above" reminder
+- AAPL falls to $185 (more than 2% below $190) → the alert re-arms for the next crossing
+
+A stock that is already past its line when you add it, or when you change its threshold, does not alert right away. The weekly reminder covers it.
+
+### Cooldown Period
+
+The cooldown is the minimum time between two alerts for the same stock. If a stock re-arms and crosses again within the cooldown, that alert waits until the cooldown ends.
 
 ### Clicking Notifications
 
@@ -172,6 +193,7 @@ Click on a notification to open the stock's chart on Yahoo Finance in your web b
 3. **Update regularly** as stock prices change over time
 
 **Example:**
+
 - Current AAPL price: $185
 - Set high threshold: $190 (alert if it goes up $5)
 - Set low threshold: $180 (alert if it drops $5)
@@ -201,17 +223,20 @@ Click on a notification to open the stock's chart on Yahoo Finance in your web b
 ### No Notifications Appearing?
 
 **Check Windows Settings:**
+
 1. Open **Settings** → **System** → **Notifications**
 2. Ensure notifications are enabled
 3. Find **StockAlert** in the app list
 4. Make sure it has notification permission
 
 **Check App Settings:**
+
 1. Open **StockAlert Configuration**
 2. Go to **Settings** tab
 3. Ensure **Notifications Enabled** is checked
 
 **Verify Thresholds:**
+
 - Make sure your thresholds make sense for current prices
 - Check if cooldown period is blocking alerts (see console output)
 
@@ -231,11 +256,13 @@ Click on a notification to open the stock's chart on Yahoo Finance in your web b
 ### App Crashes on Startup?
 
 **Check config.json:**
+
 1. Navigate to `C:\Program Files\StockAlert`
 2. Delete `config.json`
 3. Restart the app (it will recreate from example)
 
 **Or use the config editor:**
+
 1. Open **StockAlert Configuration**
 2. Fix any invalid settings
 3. Save and try again
@@ -243,6 +270,7 @@ Click on a notification to open the stock's chart on Yahoo Finance in your web b
 ### Console Window Closes Immediately?
 
 This usually means there's a configuration error. To see the error:
+
 1. Open PowerShell or Command Prompt
 2. Navigate to: `cd "C:\Program Files\StockAlert"`
 3. Run: `.\StockAlert.exe`
@@ -253,21 +281,25 @@ This usually means there's a configuration error. To see the error:
 ## 📂 File Locations
 
 ### Installation Directory
+
 ```
 C:\Program Files\StockAlert\
 ```
 
 ### Configuration File
+
 ```
 C:\Program Files\StockAlert\config.json
 ```
 
 This file stores all your settings and stocks. You can:
+
 - ✅ Edit it manually (if you know JSON)
 - ✅ Back it up to save your configuration
 - ✅ Share it with others
 
 ### Start Menu Shortcuts
+
 ```
 Start Menu → StockAlert
 Start Menu → StockAlert Configuration
@@ -301,6 +333,7 @@ The configuration file is in JSON format. You can edit it with Notepad:
 ```
 
 **After editing manually:**
+
 - Save the file
 - Restart StockAlert for changes to take effect
 
@@ -315,12 +348,14 @@ The configuration file is in JSON format. You can edit it with Notepad:
 **Good news:** StockAlert automatically knows when the market is open!
 
 **US Market Hours (Eastern Time):**
+
 - Regular hours: 9:30 AM - 4:00 PM (Mon-Fri)
 - Pre-market: 4:00 AM - 9:30 AM
 - After-hours: 4:00 PM - 8:00 PM
 - Closed: Nights, weekends, holidays
 
 **How it works:**
+
 - When market is **open**: Monitors stocks every 60 seconds (or your configured interval)
 - When market is **closed**: Sleeps and uses almost no resources
 - Automatically wakes up when market opens
@@ -351,6 +386,7 @@ The configuration file is in JSON format. You can edit it with Notepad:
 ## 📊 Example Configurations
 
 ### Day Trader Setup
+
 ```
 Check Interval: 10 seconds
 Cooldown: 60 seconds
@@ -359,6 +395,7 @@ Thresholds: Tight (±1-2% from current price)
 ```
 
 ### Long-Term Investor
+
 ```
 Check Interval: 300 seconds (5 minutes)
 Cooldown: 1800 seconds (30 minutes)
@@ -367,6 +404,7 @@ Thresholds: Wide (±5-10% from current price)
 ```
 
 ### Swing Trader
+
 ```
 Check Interval: 60 seconds
 Cooldown: 300 seconds (5 minutes)
@@ -445,7 +483,7 @@ The console window shows helpful error messages. Common ones:
 
 **Version:** 2.0.0  
 **Platform:** Windows 10/11  
-**Data Source:** Yahoo Finance API  
+**Data Source:** Yahoo Finance API
 
 ---
 
