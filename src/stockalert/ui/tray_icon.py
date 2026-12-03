@@ -11,7 +11,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QTimer
 from PyQt6.QtGui import QAction, QIcon, QCursor
 from PyQt6.QtWidgets import QMenu, QSystemTrayIcon
 
@@ -56,7 +56,8 @@ class TrayIcon(QSystemTrayIcon):
         self._ticker_count = 0
 
         # 1. Load branded icon from file
-        self.setIcon(self._load_branded_icon())
+        self._icon = self._load_branded_icon(icon_path)
+        self.setIcon(self._icon)
         self.setToolTip("AI StockAlert")
 
         # 2. Create menu with explicit ownership
@@ -82,31 +83,49 @@ class TrayIcon(QSystemTrayIcon):
             
         logger.info("System tray icon initialized")
 
-    def _load_branded_icon(self) -> QIcon:
-        """Load the branded icon from the bundled assets directory.
+        # 5. Re-apply the icon shortly after launch. At Windows login the app
+        # starts from the Startup folder (--tray) while Explorer's notification
+        # area is still initializing, and the first registration can land as
+        # an empty slot. Setting the icon again once the shell has settled
+        # fills it in.
+        for delay_ms in (3000, 15000):
+            QTimer.singleShot(delay_ms, self._reapply_icon)
 
-        Tries SVG first (crispest at all sizes), then falls back to .ico.
+    def _reapply_icon(self) -> None:
+        """Push the icon to the shell again (recovers a blank startup slot)."""
+        self.setIcon(self._icon)
+        if not self.isVisible():
+            self.show()
+
+    def _load_branded_icon(self, icon_path: Path | None = None) -> QIcon:
+        """Load the branded tray icon.
+
+        Prefers the multi-size .ico (16-256 px, all pre-rendered). The Windows
+        tray wants a small native bitmap, and an SVG has to be rendered through
+        Qt's SVG plugin when the shell first asks for it. At login that render
+        can produce an empty icon. SVG remains the fallback.
         """
         assets_dir = get_bundled_assets_dir()
 
-        # Try SVG first (scales perfectly at any DPI)
+        ico_candidates = [icon_path] if icon_path else []
+        ico_candidates.append(assets_dir / "stock_alert.ico")
+        for ico_path in ico_candidates:
+            if ico_path and ico_path.exists():
+                icon = QIcon(str(ico_path))
+                if not icon.availableSizes():
+                    logger.warning(f"ICO at {ico_path} has no readable sizes")
+                    continue
+                logger.info(f"Loaded ICO tray icon from {ico_path}")
+                return icon
+
         svg_path = assets_dir / "stock_trend.svg"
         if not svg_path.exists():
             # In frozen builds, SVG is under lib/stockalert/ui/assets/
             svg_path = assets_dir / "lib" / "stockalert" / "ui" / "assets" / "stock_trend.svg"
-
         if svg_path.exists():
             icon = QIcon(str(svg_path))
             if not icon.isNull():
                 logger.info(f"Loaded SVG tray icon from {svg_path}")
-                return icon
-
-        # Fall back to .ico
-        ico_path = assets_dir / "stock_alert.ico"
-        if ico_path.exists():
-            icon = QIcon(str(ico_path))
-            if not icon.isNull():
-                logger.info(f"Loaded ICO tray icon from {ico_path}")
                 return icon
 
         logger.warning("No branded icon file found, using empty icon")

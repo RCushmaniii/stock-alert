@@ -22,8 +22,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from stockalert.core.alert_history import DailyAlertLedger
 from stockalert.core.alert_manager import AlertManager, AlertSettings
+from stockalert.core.alert_state import AlertStateStore
 from stockalert.core.api_key_manager import provision_stockalert_api_key
 from stockalert.core.config import ConfigManager
 from stockalert.core.monitor import StockMonitor
@@ -152,7 +152,7 @@ class StockAlertService:
             alert_manager=self.alert_manager,
             market_hours=self.market_hours,
             debug=self.debug,
-            alert_ledger=DailyAlertLedger(get_app_data_dir() / "alert_history.json"),
+            alert_state=AlertStateStore(get_app_data_dir() / "alert_state.json"),
         )
 
     def _check_config_changes(self) -> bool:

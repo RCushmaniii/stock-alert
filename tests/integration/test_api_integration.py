@@ -153,10 +153,13 @@ class TestAlertFlowIntegration:
             debug=True,
         )
 
-        # Perform check. The first observation of a ticker never alerts -
-        # price-gap protection - so mark it seen the way a prior sweep would.
+        # Perform check. The first observation of a ticker never alerts - a
+        # price already past its line is not a crossing - so baseline it inside
+        # the band the way a prior sweep would, then cross.
         state = monitor.get_ticker_state("AAPL")
-        state.first_check_done = True
+        mock_finnhub_client.quote.return_value = {**mock_finnhub_client.quote.return_value, "c": 175.0}
+        assert monitor._check_ticker(state) is None
+        mock_finnhub_client.quote.return_value = {**mock_finnhub_client.quote.return_value, "c": 250.0}
         alert = monitor._check_ticker(state)
 
         # _check_ticker RETURNS the alert; _send_consolidated_alerts is what

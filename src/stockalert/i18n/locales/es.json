@@ -187,6 +187,8 @@
     "app_title": "AI StockAlert",
     "crossed_above": "cruzó por encima",
     "crossed_below": "cruzó por debajo",
+    "still_above": "sigue por encima",
+    "still_below": "sigue por debajo",
     "current": "Actual:",
     "threshold": "Umbral:",
     "high": {

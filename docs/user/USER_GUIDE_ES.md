@@ -36,16 +36,17 @@ StockAlert es una aplicación de escritorio para Windows que monitorea los preci
 
 ### Pestaña de Configuración
 
-| Configuración | Descripción | Predeterminado |
-|---------------|-------------|----------------|
-| Intervalo de Verificación | Con qué frecuencia verificar precios (segundos) | 60 |
-| Período de Enfriamiento | Tiempo entre alertas repetidas para la misma acción | 300 |
-| Habilitar Notificaciones | Mostrar notificaciones de Windows | Sí |
-| Idioma | Idioma de la aplicación (Inglés/Español) | Inglés |
+| Configuración             | Descripción                                         | Predeterminado |
+| ------------------------- | --------------------------------------------------- | -------------- |
+| Intervalo de Verificación | Con qué frecuencia verificar precios (segundos)     | 60             |
+| Período de Enfriamiento   | Tiempo entre alertas repetidas para la misma acción | 300            |
+| Habilitar Notificaciones  | Mostrar notificaciones de Windows                   | Sí             |
+| Idioma                    | Idioma de la aplicación (Inglés/Español)            | Inglés         |
 
 ### Pestaña de Acciones
 
 La tabla de acciones muestra todas sus acciones configuradas con:
+
 - **Símbolo**: Símbolo de la acción
 - **Nombre**: Nombre de la empresa
 - **Umbral Alto**: Alertar cuando el precio supere este valor
@@ -98,7 +99,13 @@ Cuando el precio de una acción cruza su umbral:
    - El precio actual y su umbral
    - Un botón "Ver Gráfico" para abrir Yahoo Finance
 
-2. Después de una alerta, la acción entra en un período de enfriamiento (por defecto 5 minutos) para prevenir spam
+2. Recibe **una alerta por cruce**. Si la acción se mantiene más allá de su umbral, no vuelve a alertar en cada revisión. La alerta se reactiva cuando el precio regresa al otro lado del umbral por alrededor de 2%, así un precio que oscila justo en el umbral no le envía una ráfaga de mensajes.
+
+3. **Recordatorio semanal:** si una acción sigue más allá de su umbral a las 9:35 AM hora de Nueva York del primer día hábil de la semana (lunes, o martes cuando el lunes es feriado bursátil), recibe un solo recordatorio con el precio actual. Si la computadora está suspendida en ese momento, el recordatorio se envía en la siguiente revisión de esa semana.
+
+4. Una acción que ya está más allá de su umbral cuando la agrega, o cuando cambia su umbral, no alerta de inmediato; el recordatorio semanal la cubre.
+
+5. El período de enfriamiento (por defecto 5 minutos) es el tiempo mínimo entre dos alertas de la misma acción
 
 ### Tipos de Alertas
 
@@ -143,10 +150,10 @@ La aplicación usa recursos mínimos del sistema cuando los mercados están cerr
 
 ## Atajos de Teclado
 
-| Atajo | Acción |
-|-------|--------|
-| Ctrl+S | Guardar configuración |
-| Escape | Cerrar diálogo actual |
+| Atajo  | Acción                       |
+| ------ | ---------------------------- |
+| Ctrl+S | Guardar configuración        |
+| Escape | Cerrar diálogo actual        |
 | Delete | Eliminar acción seleccionada |
 
 ## Datos y Privacidad
@@ -159,5 +166,6 @@ La aplicación usa recursos mínimos del sistema cuando los mercados están cerr
 ## Soporte
 
 Para ayuda o reportar problemas:
+
 - GitHub Issues: [github.com/rcushman/stockalert/issues](https://github.com/rcushman/stockalert/issues)
 - Email: support@rcsoftware.com
