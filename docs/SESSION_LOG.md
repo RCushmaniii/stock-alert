@@ -10,16 +10,87 @@ Entries are newest-first. Each entry documents one Claude Code working session.
 
 > Standing register. An item leaves this list only when it has been verified end to end.
 
-### The installed app does not have the once-per-day alert fix yet
+### The cloud's weekly reminder has never run for real
 
-**Medium** · opened 2026-09-24 · blocks: nothing; costs repeat WhatsApp alerts while a stock sits past its threshold
+**Medium** · opened 2026-12-02 · blocks: trust that the cloud-only WhatsApp design works
 
-PR #29 (07fa9bd) is merged, but `%LOCALAPPDATA%\Programs\AI StockAlert\StockAlert.exe` (running
-`--service` and `--tray`) is the old build, which re-alerts on every 2-hour check. Robert chose to
-wait on the rebuild.
+The first live reminder is due Monday 2026-12-07 08:35 Guadalajara (09:35 New York) for ALB and
+RTPPF if they are still below their lines. The rules are unit tested and the D1 query was run by
+hand, but no reminder has been sent by the deployed Worker yet.
 
-**Next:** rebuild the installer (`installer.iss` via Inno Setup, see README "Create Installer") and
-reinstall, then confirm `%APPDATA%\StockAlertlert_history.json` appears after the first alert.
+**Next:** after 09:40 New York on 2026-12-07, query D1 `alert_log` for rows on that date and
+confirm one reminder per symbol, no duplicates from the desktop app.
+
+### Tray icon blank on first launch at login: fix unconfirmed
+
+**Low** · opened 2026-12-02 · blocks: nothing; cosmetic
+
+`tray_icon.py` now loads the `.ico` first and re-applies it at 3s and 15s. The log shows "Loaded
+ICO tray icon", but the blank-at-login case only reproduces on a real Windows login.
+
+**Next:** after the next reboot, check the tray overflow (^) for the StockAlert icon.
+
+### WhatsApp number is not synced to the cloud
+
+**Low** · opened 2026-12-02 · blocks: a second user, or Robert changing numbers
+
+`POST /sync` sends thresholds and the WhatsApp on/off flag only; D1 `users.phone` keeps whatever
+was inserted by hand.
+
+**Next:** when a second user or a number change comes up, add `phone` to the sync payload with
+E.164 validation in `worker/src/sync.ts`.
+
+### Market holiday list ends in 2027
+
+**Low** · opened 2026-12-02 · blocks: correct reminders and market-closed checks from 2028-01-01
+
+`worker/src/market-hours.ts` is hardcoded through 2027.
+
+**Next:** during December 2027, append the 2028 NYSE holidays and half days.
+
+### Resolved
+
+- 2026-12-02 · Installed app lacked the once-per-day fix: superseded by PRs #30 and #31, rebuilt
+  and reinstalled; service log shows "Cloud sync OK: 9 of 9 watches enabled".
+
+---
+
+## Session: 2026-12-02
+
+### Accomplished
+
+- Alerts fire once per crossing, re-arm only after a 2% move back, plus one "still below" reminder
+  at 09:35 New York on the first trading day of the week (PR #30, desktop `core/alert_state.py`).
+- Cloud monitor made the only WhatsApp sender: desktop pushes its watchlist to Worker `POST /sync`
+  (per-install credential, SHA-256 in D1), falls back to sending itself if sync fails (PR #31).
+  Worker rules in `worker/src/rules.ts`, D1 migration `0001_sync_and_reminders.sql` applied after
+  a full export backup. Worker deployed, credential provisioned for user `robert`, app reinstalled.
+- Tray icon prefers the `.ico` and re-applies after startup (fix for blank icon at login).
+- Cleared all 24 Dependabot alerts (2 critical, all dev-only under `worker/`): vitest 5,
+  wrangler 4.170, `ws` override (PR #32). `pnpm audit` clean.
+
+### Decisions Made
+
+- Cloud is the single WhatsApp sender: the desktop app only runs while the PC is awake, and two
+  senders produced duplicate and flapping alerts (ALB/RTPPF every 2 hours on Dec 1-2).
+- Fallback favors duplicates over silence: the desktop resumes WhatsApp while sync is failing.
+- Reminder reuses the approved `stock_price_alert` template ("still below" in `{{3}}`); no new
+  Meta template review.
+
+### Immediate Next Steps
+
+- [ ] 2026-12-07 after 09:40 New York: verify the first live reminder in D1 `alert_log` (don't
+      break what works: this is the first run of the code path Robert now depends on).
+- [ ] After the next reboot: confirm the tray icon shows.
+
+### Technical Debt
+
+- mypy has 61 pre-existing errors in `src/` (unchanged by this session); AGENTS.md says zero.
+- `tests/unit/test_ipc_pipe.py` flakes about 1 run in 4 while the installed service holds the pipe.
+
+### Open Questions / Blockers
+
+- None
 
 ---
 
@@ -52,7 +123,6 @@ reinstall, then confirm `%APPDATA%\StockAlertlert_history.json` appears after t
 - None
 
 ---
-
 
 ## Session: 2026-07-25
 
