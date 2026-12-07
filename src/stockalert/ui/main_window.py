@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QMetaObject, QPoint, Qt, QTimer, QUrl, Q_ARG, pyqtSlot
-from PyQt6.QtGui import QCloseEvent, QDesktopServices, QIcon, QPixmap
+from PyQt6.QtGui import QCloseEvent, QDesktopServices, QIcon, QPixmap, QShowEvent
 from PyQt6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PyQt6.QtWidgets import (
     QApplication,
@@ -39,6 +39,7 @@ from stockalert.api.exchange_rate import get_usd_to_mxn_rate, set_api_key as set
 from stockalert.core.currency import CurrencyFormatter, set_formatter as set_global_formatter
 from stockalert.core.paths import get_bundled_assets_dir
 from stockalert.i18n.translator import _
+from stockalert.ui.app_icon import load_app_icon
 from stockalert.ui.dialogs.profile_dialog import ProfileWidget
 from stockalert.ui.dialogs.settings_dialog import SettingsWidget
 from stockalert.ui.dialogs.ticker_dialog import TickerDialog
@@ -120,7 +121,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(800, 600)
 
         # Use branded .ico file for window icon (shows on taskbar)
-        self.setWindowIcon(self._create_app_icon())
+        self._app_icon = load_app_icon()
+        self.setWindowIcon(self._app_icon)
 
         # Main central widget
         central_widget = QWidget()
@@ -2245,33 +2247,21 @@ QDialog {{
         except Exception as e:
             logger.exception(f"Error fetching exchange rate: {e}")
 
-    def _create_app_icon(self) -> QIcon:
-        """Load the branded app icon.
+    def showEvent(self, event: QShowEvent | None) -> None:
+        """Re-send the window icon to the shell each time the window appears.
 
-        Tries SVG first (crispest), then .ico file.
+        The taskbar reads the icon when it creates the button. If that first
+        read loses a race (seen on the first show after a Windows login), the
+        button keeps the generic picture until something tells the shell the
+        icon changed. Setting it again does exactly that.
         """
-        assets_dir = get_bundled_assets_dir()
+        super().showEvent(event)
+        for delay_ms in (0, 1500):
+            QTimer.singleShot(delay_ms, self._reassert_window_icon)
 
-        # Try SVG first
-        svg_path = assets_dir / "stock_trend.svg"
-        if not svg_path.exists():
-            svg_path = assets_dir / "lib" / "stockalert" / "ui" / "assets" / "stock_trend.svg"
-        if svg_path.exists():
-            icon = QIcon(str(svg_path))
-            if not icon.isNull():
-                logger.info(f"Loaded app icon from {svg_path}")
-                return icon
-
-        # Fall back to .ico
-        ico_path = assets_dir / "stock_alert.ico"
-        if ico_path.exists():
-            icon = QIcon(str(ico_path))
-            if not icon.isNull():
-                logger.info(f"Loaded app icon from {ico_path}")
-                return icon
-
-        logger.warning("No app icon file found")
-        return QIcon()
+    def _reassert_window_icon(self) -> None:
+        """Push the current window icon to the shell again."""
+        self.setWindowIcon(self._app_icon)
 
     def _toggle_theme(self) -> None:
         """Toggle between dark and light themes."""
@@ -3058,7 +3048,16 @@ QDialog {{
                 if on_screen:
                     self.setGeometry(x, y, width, height)
                     if maximized:
-                        self.showMaximized()
+                        # Record the state only. Calling showMaximized() here
+                        # put the window on screen from inside the
+                        # constructor: a --tray start at login opened the
+                        # window anyway, and its taskbar button was created
+                        # while startup was still blocking the event loop,
+                        # which is when the generic icon appeared. Every
+                        # caller that shows the window does so explicitly.
+                        self.setWindowState(
+                            self.windowState() | Qt.WindowState.WindowMaximized
+                        )
                     return
 
             # Position not on any screen, use default

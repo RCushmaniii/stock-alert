@@ -341,3 +341,48 @@ class TestTickerDialog:
 
         errors = dialog._validate_form()
         assert any("high" in e.lower() or "greater" in e.lower() for e in errors)
+
+
+@pytest.mark.gui
+class TestStartHiddenInTray:
+    """A --tray start must leave the window hidden until the user opens it."""
+
+    def test_saved_maximized_state_does_not_show_window(
+        self,
+        qtbot: QtBot,
+        mock_config_manager: MagicMock,
+        mock_translator: MagicMock,
+    ) -> None:
+        """Restoring a maximized geometry records the state without showing.
+
+        The constructor used to call showMaximized() here, which opened the
+        window on every login even though the Startup shortcut passes --tray,
+        and created its taskbar button while startup was still blocking the
+        event loop (the moment the generic taskbar icon appeared).
+        """
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtGui import QGuiApplication
+
+        from stockalert.ui.main_window import MainWindow
+
+        screen = QGuiApplication.primaryScreen().availableGeometry()
+        saved = {
+            "x": screen.x(),
+            "y": screen.y(),
+            "width": screen.width(),
+            "height": screen.height(),
+            "maximized": True,
+        }
+        values = {"window": saved, "settings.language": "en"}
+        mock_config_manager.get.side_effect = lambda key, default=None: values.get(
+            key, default
+        )
+
+        window = MainWindow(
+            config_manager=mock_config_manager,
+            translator=mock_translator,
+        )
+        qtbot.addWidget(window)
+
+        assert not window.isVisible()
+        assert window.windowState() & Qt.WindowState.WindowMaximized

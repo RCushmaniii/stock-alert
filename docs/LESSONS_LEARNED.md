@@ -243,6 +243,29 @@ The `Translator._get_locales_dir()` function already handles frozen builds corre
 
 ---
 
+### Taskbar Shows a Generic Icon on First Launch After Login
+
+**Problem**: On the first launch after a Windows login the taskbar button showed the blank "generic application" picture instead of the StockAlert icon. Opening the app again later showed the right icon.
+
+**What that picture is**: It is not a missing file. Qt registers its window class with the system default icon (`IDI_APPLICATION`) because the frozen exe has no resource named `IDI_ICON1`. The taskbar falls back to that class icon when it does not get a usable per-window icon in time. Verified by comparing `GetClassLongPtr(hwnd, GCLP_HICON)` with `LoadIcon(NULL, IDI_APPLICATION)`: identical handle.
+
+**What made login special**: `_restore_window_geometry()` called `showMaximized()` from inside the `MainWindow` constructor whenever the saved state was maximized. So a `--tray` start (the Startup shortcut) opened the window anyway, and its taskbar button was created before the event loop was running, while startup was still loading plugins and spawning the background service.
+
+**Not reproducible on a warm system.** Every restart test showed the correct icon, including with the service stopped. Only a real login triggers it, so the fix removes every way the generic icon can appear rather than relying on one diagnosis:
+
+1. `ui/app_icon.py::apply_native_class_icon()` replaces the class icon with the branded one (`LoadImageW` + `SetClassLongPtrW`), so the fallback itself is correct.
+2. `ui/app_icon.py::load_app_icon()` prefers the multi-size `.ico` over the SVG for the window icon, the same choice the tray icon already made.
+3. `MainWindow.showEvent()` sets the window icon again after each show, which makes the shell re-read it.
+4. `_restore_window_geometry()` records the maximized state with `setWindowState()` and never shows the window. A `--tray` start now stays in the tray.
+5. The Start Menu shortcut carries the same `AppUserModelID` as `__main__.py`. **Keep the two strings identical.**
+
+**Rules**:
+
+- Never call `show()`, `showMaximized()` or `exec()` from a window constructor.
+- To check a taskbar icon problem, run the app and read the handles (`WM_GETICON`, `GetClassLongPtr`) before guessing.
+
+---
+
 ## Single-Instance Application & IPC (CRITICAL)
 
 This section documents the extensive struggles with implementing single-instance behavior and window activation. **This took days to get right.**

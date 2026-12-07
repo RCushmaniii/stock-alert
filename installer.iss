@@ -65,7 +65,9 @@ Source: ".env.example"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 ; Start Menu shortcut - ALWAYS created (not tied to task)
-Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\stock_alert.ico"
+; AppUserModelID must match the ID set in src/stockalert/__main__.py so Windows
+; ties the running window to this shortcut (icon, grouping, pinning).
+Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\stock_alert.ico"; AppUserModelID: "CushLabs.StockAlert.MainApp.2026.v1"
 Name: "{group}\{cm:UninstallProgram,{#MyAppName}}"; Filename: "{uninstallexe}"
 ; Desktop shortcut - optional (user can choose)
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\stock_alert.ico"; Tasks: desktopicon
