@@ -21,7 +21,6 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PyQt6.QtCore import QTimer
-from PyQt6.QtGui import QIcon
 from PyQt6.QtWidgets import QApplication, QDialog
 
 from stockalert.core.api_key_manager import provision_stockalert_api_key
@@ -30,6 +29,7 @@ from stockalert.core.ipc import is_service_running, get_service_status, send_rel
 from stockalert.core.paths import get_app_dir, get_bundled_assets_dir, get_config_path, migrate_config_if_needed
 from stockalert.core.windows_service import get_background_process_status, start_background_process
 from stockalert.i18n.translator import Translator, set_translator
+from stockalert.ui.app_icon import apply_native_class_icon, load_app_icon
 from stockalert.ui.main_window import MainWindow
 from stockalert.ui.tray_icon import TrayIcon
 from stockalert.utils.market_hours import MarketHours
@@ -149,34 +149,6 @@ class StockAlertApp:
 
         except Exception as e:
             logger.debug(f"Error updating service status: {e}")
-
-    def _create_app_icon(self) -> QIcon:
-        """Load the branded app icon.
-
-        Tries SVG first (crispest), then .ico file.
-        """
-        assets_dir = get_bundled_assets_dir()
-
-        # Try SVG first
-        svg_path = assets_dir / "stock_trend.svg"
-        if not svg_path.exists():
-            svg_path = assets_dir / "lib" / "stockalert" / "ui" / "assets" / "stock_trend.svg"
-        if svg_path.exists():
-            icon = QIcon(str(svg_path))
-            if not icon.isNull():
-                logger.info(f"Loaded app icon from {svg_path}")
-                return icon
-
-        # Fall back to .ico
-        ico_path = assets_dir / "stock_alert.ico"
-        if ico_path.exists():
-            icon = QIcon(str(ico_path))
-            if not icon.isNull():
-                logger.info(f"Loaded app icon from {ico_path}")
-                return icon
-
-        logger.warning("No app icon file found")
-        return QIcon()
 
     def _setup_ui(self) -> None:
         """Set up the PyQt6 user interface."""
@@ -346,11 +318,16 @@ class StockAlertApp:
         self.qt_app.setQuitOnLastWindowClosed(False)
 
         # Set application-wide icon from .ico file (affects taskbar)
-        self.qt_app.setWindowIcon(self._create_app_icon())
-        logger.info("Set taskbar icon from .ico file")
+        self.qt_app.setWindowIcon(load_app_icon())
 
         # Set up UI (no monitoring setup - that's done by the service)
         self._setup_ui()
+
+        # Brand the Win32 window class too. Without this the taskbar's
+        # fallback is the generic application picture, which is what showed
+        # on the first launch after a Windows login. See ui/app_icon.py.
+        if self.main_window:
+            apply_native_class_icon(self.main_window)
 
         # Show window or minimize to tray
         if self.start_minimized:
